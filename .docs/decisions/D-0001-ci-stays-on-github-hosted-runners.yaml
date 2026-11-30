@@ -1,0 +1,38 @@
+# Decision D-0001: written by `devd decide`, validated on every write.
+id: D-0001
+title: CI stays on GitHub-hosted runners while the repository is public
+status: accepted
+created: '2026-12-01'
+updated: '2026-12-01'
+decided_by: pakistan-reforms-auditor
+tags:
+- security
+- ci
+systems:
+- ci
+difficulty: low
+blast_radius: large
+impact: small
+problem: The shared rule asks for self-hosted runners, but the Check reforms workflow runs on pull requests from forks.
+options:
+- id: a
+  summary: Keep GitHub-hosted runners
+  pros:
+  - Code from a fork never runs on a machine the project owns
+  cons:
+  - Differs from the shared CI rule
+- id: b
+  summary: Move both workflows to self-hosted runners
+  pros:
+  - Matches the shared CI rule
+  cons:
+  - Code from a fork pull request could run on a project server
+chosen: a
+why: The workflow executes files from the pull request, so a self-hosted runner would expose its host to outside code.
+reversible: true
+caveats:
+- Interim choice made by the weekly audit until the maintainer answers
+links:
+  files:
+  - .github/workflows/check.yml
+  - .github/workflows/build.yml

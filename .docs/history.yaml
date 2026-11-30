@@ -1,0 +1,14 @@
+# History: what the operator asked and what was decided. One entry per important message.
+# Written by `devd history add` (appended, validated); read with `devd history list --topic T`.
+- at: 2026-12-01 00:58
+  topic: ci
+  decided: Keep GitHub-hosted runners while the repository is public; the pull request check runs fork code
+  refs:
+    decisions:
+    - D-0001
+- at: 2026-12-01 00:58
+  topic: branches
+  did: Created dev and staging from main; main stays the default and production branch
+  refs:
+    decisions:
+    - D-0002

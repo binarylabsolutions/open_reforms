@@ -8,6 +8,7 @@ permissions:
 
 jobs:
   check:
+    # D-0001: GitHub-hosted on purpose, because this runs code from fork pull requests.
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

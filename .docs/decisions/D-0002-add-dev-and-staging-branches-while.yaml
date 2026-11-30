@@ -1,0 +1,41 @@
+# Decision D-0002: written by `devd decide`, validated on every write.
+id: D-0002
+title: Add dev and staging branches while main stays default and production
+status: accepted
+created: '2026-12-01'
+updated: '2026-12-01'
+decided_by: pakistan-reforms-auditor
+tags:
+- process
+- ci
+systems:
+- repository
+- ci
+difficulty: low
+blast_radius: medium
+impact: small
+problem: The repository had only main, and outside contributors and the data build both use it.
+options:
+- id: a
+  summary: Create dev and staging from main, keep main as default and production
+  pros:
+  - Contributor pull requests and the data build work as before
+  cons:
+  - The default branch is not dev
+- id: b
+  summary: Also rename main to prod and make dev the default
+  pros:
+  - Matches the preferred branch layout
+  cons:
+  - The build workflow, the check message and the docs name main
+  - New contributor pull requests would target dev, where data is not rebuilt
+chosen: a
+why: It adds the missing branches without changing how the public project behaves.
+reversible: true
+caveats:
+- Changing the default branch is left to the maintainer
+- Work merged into dev reaches contributors only after promotion to main
+links:
+  files:
+  - .github/workflows/build.yml
+  - .docs/community.md
