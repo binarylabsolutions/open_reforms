@@ -4,7 +4,7 @@
 //        run.mjs start [--only a,b] [--concurrency 2] [--model gemini-4-neon-high] [--min-quota 20]
 //        run.mjs status
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync, appendFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { spawn, execFileSync } from 'node:child_process';
 
 const toPath = (url) => new URL(url, import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1');
@@ -140,6 +140,15 @@ function validate(slug) {
   }
 }
 
+// npm installs `claude` as a .cmd shim on Windows, which spawn cannot run without a shell.
+function claudeExecutable() {
+  if (process.platform !== 'win32') return 'claude';
+  const shimPath = execFileSync('where', ['claude.cmd'], { encoding: 'utf8' }).split(/\r?\n/)[0];
+  const executable = join(dirname(shimPath), 'node_modules/@anthropic-ai/claude-code/bin/claude.exe');
+  if (!existsSync(executable)) throw new Error(`claude.exe not found at ${executable}`);
+  return executable;
+}
+
 const geminiArgs = (prompt, model) => ['-p', prompt, '--model', model, '--dangerously-skip-permissions', '--output-format', 'json', '--print-timeout', '90m'];
 
 function reviewVerdict(dossierDir) {
@@ -167,7 +176,7 @@ async function runPipeline(item, model) {
 
   if (!existsSync(join(dossierDir, 'review.md'))) {
     copyFileSync(join(repoRoot, '.cli/research/review-prompt.md'), join(dossierDir, 'REVIEW-TASK.md'));
-    await runLogged('claude', ['-p', 'Read REVIEW-TASK.md in the current directory and carry it out. Write only review.md.',
+    await runLogged(claudeExecutable(), ['-p', 'Read REVIEW-TASK.md in the current directory and carry it out. Write only review.md.',
       '--model', 'sonnet', '--permission-mode', 'acceptEdits', '--allowedTools', 'Read,Grep,Glob,Write'], dossierDir, logPath);
   }
   let verdict = reviewVerdict(dossierDir);
