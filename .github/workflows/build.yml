@@ -3,7 +3,7 @@ name: Build dashboard data
 on:
   push:
     branches: [main]
-    paths: ["reforms/**", ".cli/**"]
+    paths: ["reforms/**", "citizen-solutions/**", ".cli/**"]
 
 permissions:
   contents: write

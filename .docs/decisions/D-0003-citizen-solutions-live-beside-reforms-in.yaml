@@ -1,0 +1,56 @@
+# Decision D-0003: written by `devd decide`, validated on every write.
+id: D-0003
+title: Citizen solutions live beside reforms in citizen-solutions/, built by the same CLI and shown as a second dashboard
+  view
+status: accepted
+created: '2026-12-02'
+updated: '2026-12-02'
+decided_by: claude
+tags:
+- architecture
+- data-shape
+systems:
+- open_reforms
+- cli
+- dashboard
+difficulty: low
+blast_radius: medium
+impact: medium
+problem: Hassan wants practical guides for problems individuals can solve themselves (rainwater recharge, home solar), with
+  severity, impact, goal, steps, materials and videos. They need a home, a format and a place on the site.
+options:
+- id: a
+  summary: Treat each guide as a reform with extra files
+  pros:
+  - no new code
+  cons:
+  - reform metrics (resistance
+  - public cost) do not fit a household action
+  - mixes state asks with DIY guides
+- id: b
+  summary: A separate project and site
+  pros:
+  - independent
+  cons:
+  - second toolchain and site
+  - loses links to the reforms that would help
+- id: c
+  summary: Top-level citizen-solutions/ with guide.md + materials.md per folder, own metrics (severity, impact, household
+    cost, difficulty, payback), same CLI and dashboard
+  pros:
+  - one toolchain and sourcing check
+  - links both ways with reforms
+  - same review flow
+  cons:
+  - CLI and dashboard handle two kinds of item
+chosen: c
+why: Same sourcing rules and review apply, the shared CLI keeps one source of truth, and related links connect what people
+  can do now with what the state should change. Severity rates the problem, so it is shown but carries no weight in the score.
+reversible: true
+caveats:
+- materials.md skips the bare-number check
+- so prices rely on review to carry citations
+links:
+  files:
+  - citizen-solutions/README.md
+  - .cli/reforms.mjs

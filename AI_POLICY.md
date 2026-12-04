@@ -20,7 +20,7 @@ In short: the ideas and the responsibility belong to people. Much of the formal 
 
 ## What we use
 
-The maintainers work mainly with **Claude** (by Anthropic), through **Claude Code**. Images come from AI image tools. Contributors may use any tool; the rules below are the same for all of them.
+The maintainers work mainly with **Claude** (by Anthropic), through **Claude Code**. Images come from AI image tools. Voice recordings are transcribed by a speech-to-text service so pauses and filler words can be cut; the voice itself is a person's. Contributors may use any tool; the rules below are the same for all of them.
 
 ## Rules
 

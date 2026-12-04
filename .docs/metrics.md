@@ -38,10 +38,38 @@ The dashboard's **Quick wins** button shows reforms with high impact and nothing
 | `scope` | `city`, `provincial`, `federal`: who has the power to do it |
 | `sector` | Free text, one word, lowercase (`transport`, `tax`, `governance`, ...) |
 | `countries` | Countries where something similar works: `[Japan, Hong Kong]`. Empty `[]` when there is none. |
+| `parent` | Number of the umbrella reform this one belongs to, e.g. `004`. Empty for a standalone or umbrella reform. |
+| `related` | Numbers of reforms that work together with this one, e.g. `[001, 003]`. Empty `[]` when there are none. |
 | `video` | YouTube URL once published |
 | `author` | The person whose idea it is |
 | `ai_use` | List from `none`, `research`, `drafting`, `translation`, `images`, `narration` |
 | `ai_tools` | List of AI tools used, for example `[Claude]` |
 | `verified_by` | The person who opened every source |
+
+## Citizen solutions
+
+A citizen solution (`citizen-solutions/`) is rated on its own five metrics, in the frontmatter of its `guide.md`, on the same three levels.
+
+| Key | Meaning | low | medium | high |
+|---|---|---|---|---|
+| `severity` | How bad the problem is | A nuisance | A regular cost or harm to households | A threat to a basic need (water, power, health) for millions |
+| `impact` | What one household gains, and the area if many do it | A small gain for the household | A clear gain for the household | A large gain for the household, and a measurable effect on the area when many adopt it |
+| `cost` | What one household pays up front | Under Rs 50,000 | Rs 50,000 to 500,000 | Over Rs 500,000 |
+| `difficulty` | Who has to do the work | You can do it yourself | Needs a local tradesperson (mason, plumber, borer) | Needs a licensed professional, an approval or a permit |
+| `payback` | How long before the gain (money, water, hours of power) outweighs the cost | Under 2 years | 2 to 5 years | Over 5 years, or the gain is not measured in money |
+
+`severity` describes the problem, not the solution, so it has no weight in the score. The score uses the other four: impact counts double, and low cost, difficulty and payback score higher.
+
+`score = (2*impact + cost + difficulty + payback - 5) / 10 * 100`, rounded.
+
+Other fields of a citizen solution:
+
+| Key | Values |
+|---|---|
+| `status` | `idea`, `research`, `guide`, `published`. From `guide` on, the sourcing check is strict. |
+| `topic` | Free text, one word, lowercase (`water`, `energy`, `waste`, ...) |
+| `reach` | `household`, `street`, `neighbourhood`: who has to act for it to work |
+| `related` | Numbers of reforms that would make it easier or required, e.g. `[001]` |
+| `author`, `ai_use`, `ai_tools`, `verified_by` | As for reforms |
 
 The metric definitions and the formula live in `.cli/reforms.mjs`. Change them there and rebuild.

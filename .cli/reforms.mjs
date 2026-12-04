@@ -1,29 +1,42 @@
 #!/usr/bin/env node
 // Open Reform CLI. Zero dependencies, deterministic output:
 // same files in -> same data/reforms.json and data/reforms.js out.
+// It covers reforms (what the state should change) and citizen solutions (what people can do themselves).
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const REFORMS_DIR = path.join(ROOT, 'reforms');
+const SOLUTIONS_DIR = path.join(ROOT, 'citizen-solutions');
 const DATA_DIR = path.join(ROOT, 'data');
-const TEMPLATE_DIR = path.join(REFORMS_DIR, '_template');
 
-const LEVELS = ['low', 'medium', 'high'];
+export const LEVELS = ['low', 'medium', 'high'];
 const STATUSES = ['idea', 'research', 'proposal', 'production', 'published'];
 const SCOPES = ['city', 'provincial', 'federal'];
 // What AI was used for in a reform; disclosed on the dashboard. See AI_POLICY.md.
 const AI_USES = ['none', 'research', 'drafting', 'translation', 'images', 'narration'];
 const TRANSLATIONS = ['ai', 'human'];
+const SOLUTION_STATUSES = ['idea', 'research', 'guide', 'published'];
+// Who has to act: one home, a street or building, or a whole neighbourhood or society.
+const REACHES = ['household', 'street', 'neighbourhood'];
 
 // `better` says which end of the scale is good; `weight` feeds the score.
-const METRICS = [
+export const METRICS = [
   { key: 'impact', label: 'Impact', better: 'high', weight: 2, help: 'How much better life gets, and for how many people.' },
   { key: 'cost', label: 'Cost', better: 'low', weight: 1, help: 'Public money needed up front and to keep it running.' },
   { key: 'difficulty', label: 'Difficulty', better: 'low', weight: 1, help: 'How hard it is to build and operate (skills, systems, coordination).' },
   { key: 'resistance', label: 'Resistance', better: 'low', weight: 1, help: 'Political and vested-interest pushback against passing it.' },
   { key: 'time', label: 'Time', better: 'low', weight: 1, help: 'How long before citizens see results.' },
+];
+
+// Severity describes the problem, not the solution, so it carries no weight in the score.
+export const SOLUTION_METRICS = [
+  { key: 'severity', label: 'Severity', better: 'low', weight: 0, help: 'How bad the problem is: low is a nuisance, medium a regular cost or harm, high a threat to a basic need.' },
+  { key: 'impact', label: 'Impact', better: 'high', weight: 2, help: 'What one household gains, and what the area gains if many do it.' },
+  { key: 'cost', label: 'Cost', better: 'low', weight: 1, help: 'What one household pays: low under Rs 50,000, medium up to Rs 500,000, high above.' },
+  { key: 'difficulty', label: 'Difficulty', better: 'low', weight: 1, help: 'Low: do it yourself. Medium: a local tradesperson. High: a licensed professional or a permit.' },
+  { key: 'payback', label: 'Payback', better: 'low', weight: 1, help: 'How long before the gain (money, water, hours of power) outweighs the cost: low under 2 years, medium 2 to 5, high over 5.' },
 ];
 
 const IMAGE_EXT = new Set(['.png', '.jpg', '.jpeg', '.webp', '.gif', '.svg']);
@@ -34,7 +47,7 @@ function read(file) {
 }
 
 // Frontmatter is a flat `key: value` block; `[a, b]` is a list.
-function parseFrontmatter(text) {
+export function parseFrontmatter(text) {
   const m = /^---\n([\s\S]*?)\n---\n?/.exec(text);
   if (!m) return { meta: null, body: text };
   const meta = {};
@@ -59,9 +72,9 @@ function unquote(s) {
   return s;
 }
 
-function score(meta) {
+export function score(meta, metrics = METRICS) {
   let sum = 0, min = 0, max = 0;
-  for (const m of METRICS) {
+  for (const m of metrics) {
     const v = LEVELS.indexOf(meta[m.key]) + 1;
     sum += m.weight * (m.better === 'high' ? v : 4 - v);
     min += m.weight;
@@ -72,9 +85,11 @@ function score(meta) {
 
 // From this status on, every figure must carry a citation and every reference must be complete.
 const SOURCED = new Set(['proposal', 'production', 'published']);
+const SOLUTION_SOURCED = new Set(['guide', 'published']);
 
 // Citations are `[n]` in the text; references are a numbered list under `## References`.
-function checkSources(body, strict) {
+// `bareNumbers: false` is for materials lists, whose sizes and quantities are specifications, not claims.
+function checkSources(body, strict, { bareNumbers = true } = {}) {
   const problems = [];
   const lines = body.split('\n');
   const start = lines.findIndex((l) => /^##\s+References\s*$/i.test(l));
@@ -94,10 +109,12 @@ function checkSources(body, strict) {
   const cited = new Set();
   lines.forEach((l, i) => {
     if (inRefs(i) || /^#{1,6}\s/.test(l)) return;
-    const marks = [...l.matchAll(/\[(\d+)\](?!\()/g)].map((m) => m[1]);
+    // Code spans are examples or arithmetic, never claims or citations.
+    const text = l.replace(/`[^`]*`/g, '');
+    const marks = [...text.matchAll(/\[(\d+)\](?!\()/g)].map((m) => m[1]);
     marks.forEach((n) => cited.add(n));
-    const bare = l.replace(/\[\d+\](?!\()/g, '').replace(/\]\([^)]*\)/g, ']').replace(/`[^`]*`/g, '').replace(/^\s*\d+\.\s/, '');
-    if (/\d/.test(bare) && !marks.length) problems.push(`number without a citation: "${l.trim().slice(0, 70)}"`);
+    const bare = text.replace(/\[\d+\](?!\()/g, '').replace(/\]\([^)]*\)/g, ']').replace(/^\s*\d+\.\s/, '');
+    if (bareNumbers && /\d/.test(bare) && !marks.length) problems.push(`number without a citation: "${l.trim().slice(0, 70)}"`);
   });
 
   for (const n of cited) if (!refs.has(n)) problems.push(`citation [${n}] has no entry under "## References"`);
@@ -113,12 +130,38 @@ function checkSources(body, strict) {
   return problems;
 }
 
-function reformFolders() {
-  if (!fs.existsSync(REFORMS_DIR)) return [];
-  return fs.readdirSync(REFORMS_DIR, { withFileTypes: true })
+// Reform numbers are written as 1, 01 or 001 in frontmatter; folders use three digits.
+function reformId(value) {
+  return String(value).trim().padStart(3, '0');
+}
+
+function folders(root) {
+  if (!fs.existsSync(root)) return [];
+  return fs.readdirSync(root, { withFileTypes: true })
     .filter((d) => d.isDirectory() && !d.name.startsWith('_'))
     .map((d) => d.name)
     .sort();
+}
+
+const list = (v) => (Array.isArray(v) ? v : v ? [v] : []);
+
+// Who had the idea, what AI did, and who opened every source; required once the text claims to be sourced.
+function credits(meta, strict, err) {
+  const aiUse = list(meta.ai_use).map((s) => s.toLowerCase());
+  for (const u of aiUse) if (!AI_USES.includes(u)) err(`ai_use "${u}" must be one of: ${AI_USES.join(', ')}`);
+  if (strict) {
+    if (!meta.author) err('missing "author" (whose idea this is)');
+    if (!meta.verified_by) err('missing "verified_by" (the person who opened every source)');
+    if (!aiUse.length) err('missing "ai_use" (write [none] if no AI was used)');
+  }
+  return { author: meta.author || '', ai_use: aiUse, ai_tools: list(meta.ai_tools), verified_by: meta.verified_by || '' };
+}
+
+function imagesIn(dir) {
+  const imgDir = path.join(dir, 'images');
+  return fs.existsSync(imgDir)
+    ? fs.readdirSync(imgDir).filter((f) => IMAGE_EXT.has(path.extname(f).toLowerCase())).sort()
+    : [];
 }
 
 function loadReform(folder, errors, warnings) {
@@ -139,14 +182,7 @@ function loadReform(folder, errors, warnings) {
   for (const m of METRICS) if (!LEVELS.includes(meta[m.key])) err(`${m.key} must be one of: ${LEVELS.join(', ')}`);
 
   const strict = SOURCED.has(meta.status);
-  const list = (v) => (Array.isArray(v) ? v : v ? [v] : []);
-  const aiUse = list(meta.ai_use).map((s) => s.toLowerCase());
-  for (const u of aiUse) if (!AI_USES.includes(u)) err(`ai_use "${u}" must be one of: ${AI_USES.join(', ')}`);
-  if (strict) {
-    if (!meta.author) err('missing "author" (whose idea this is)');
-    if (!meta.verified_by) err('missing "verified_by" (the person who opened every source)');
-    if (!aiUse.length) err('missing "ai_use" (write [none] if no AI was used)');
-  }
+  const credit = credits(meta, strict, err);
 
   // Optional Urdu version; its frontmatter says who or what translated it.
   const urFile = path.join(dir, 'proposal.ur.md');
@@ -155,10 +191,6 @@ function loadReform(folder, errors, warnings) {
   for (const p of checkSources(body, strict)) (strict ? errors : warnings).push(`reforms/${folder}: ${p}`);
 
   const presFile = path.join(dir, 'presentation.md');
-  const imgDir = path.join(dir, 'images');
-  const images = fs.existsSync(imgDir)
-    ? fs.readdirSync(imgDir).filter((f) => IMAGE_EXT.has(path.extname(f).toLowerCase())).sort()
-    : [];
 
   const reform = {
     id: fm ? fm[1] : folder,
@@ -171,10 +203,10 @@ function loadReform(folder, errors, warnings) {
     countries: list(meta.countries),
     status: meta.status || '',
     video: meta.video || '',
-    author: meta.author || '',
-    ai_use: aiUse,
-    ai_tools: list(meta.ai_tools),
-    verified_by: meta.verified_by || '',
+    ...credit,
+    // An umbrella reform is the parent of its sub-reforms; related links sideways.
+    parent: meta.parent ? reformId(meta.parent) : '',
+    related: list(meta.related).map(reformId),
   };
   for (const m of METRICS) reform[m.key] = meta[m.key] || '';
   reform.score = score(meta);
@@ -182,65 +214,140 @@ function loadReform(folder, errors, warnings) {
   reform.presentation = fs.existsSync(presFile) ? parseFrontmatter(read(presFile)).body : '';
   reform.proposal_ur = ur ? ur.body : '';
   reform.translation = ur ? { by: ur.meta?.translation || '', reviewed_by: ur.meta?.reviewed_by || '' } : null;
-  reform.images = images;
+  reform.images = imagesIn(dir);
   reform.pitch = fs.existsSync(path.join(dir, 'pitch.pptx')) ? 'pitch.pptx' : '';
   return reform;
 }
 
-function build(write) {
-  const errors = [], warnings = [];
-  const reforms = reformFolders().map((f) => loadReform(f, errors, warnings)).filter(Boolean);
+function loadSolution(folder, errors, warnings) {
+  const where = `citizen-solutions/${folder}`;
+  const err = (msg) => errors.push(`${where}: ${msg}`);
+  const fm = FOLDER_RE.exec(folder);
+  if (!fm) err('folder name must look like 001-short-name');
 
+  const dir = path.join(SOLUTIONS_DIR, folder);
+  const guideFile = path.join(dir, 'guide.md');
+  if (!fs.existsSync(guideFile)) { err('missing guide.md'); return null; }
+  const { meta, body } = parseFrontmatter(read(guideFile));
+  if (!meta) { err('guide.md has no frontmatter block'); return null; }
+
+  for (const key of ['title', 'summary', 'topic']) if (!meta[key]) err(`missing "${key}"`);
+  if (!SOLUTION_STATUSES.includes(meta.status)) err(`status must be one of: ${SOLUTION_STATUSES.join(', ')}`);
+  if (!REACHES.includes(meta.reach)) err(`reach must be one of: ${REACHES.join(', ')}`);
+  for (const m of SOLUTION_METRICS) if (!LEVELS.includes(meta[m.key])) err(`${m.key} must be one of: ${LEVELS.join(', ')}`);
+
+  const strict = SOLUTION_SOURCED.has(meta.status);
+  const report = (p) => (strict ? errors : warnings).push(`${where}: ${p}`);
+  checkSources(body, strict).forEach(report);
+  const materialsFile = path.join(dir, 'materials.md');
+  const materials = fs.existsSync(materialsFile) ? parseFrontmatter(read(materialsFile)).body : '';
+  if (materials) checkSources(materials, strict, { bareNumbers: false }).forEach((p) => report(`materials.md: ${p}`));
+
+  const solution = {
+    id: fm ? fm[1] : folder,
+    slug: fm ? fm[2] : folder,
+    path: where,
+    title: meta.title || folder,
+    summary: meta.summary || '',
+    topic: (meta.topic || '').toLowerCase(),
+    reach: meta.reach || '',
+    status: meta.status || '',
+    ...credits(meta, strict, err),
+    related: list(meta.related).map(reformId),
+  };
+  for (const m of SOLUTION_METRICS) solution[m.key] = meta[m.key] || '';
+  solution.score = score(meta, SOLUTION_METRICS);
+  solution.guide = body;
+  solution.materials = materials;
+  solution.images = imagesIn(dir);
+  return solution;
+}
+
+function uniqueIds(items, errors) {
   const ids = new Set();
-  for (const r of reforms) {
+  for (const r of items) {
     if (ids.has(r.id)) errors.push(`${r.path}: duplicate number ${r.id}`);
     ids.add(r.id);
   }
-  if (warnings.length) console.log('Still to do before these can move to "proposal":\n' + warnings.map((e) => '  - ' + e).join('\n'));
+  return ids;
+}
+
+function build(write) {
+  const errors = [], warnings = [];
+  const reforms = folders(REFORMS_DIR).map((f) => loadReform(f, errors, warnings)).filter(Boolean);
+  const solutions = folders(SOLUTIONS_DIR).map((f) => loadSolution(f, errors, warnings)).filter(Boolean);
+
+  const ids = uniqueIds(reforms, errors);
+  uniqueIds(solutions, errors);
+  for (const r of reforms) {
+    if (r.parent && !ids.has(r.parent)) errors.push(`${r.path}: parent ${r.parent} is not an existing reform`);
+    if (r.parent === r.id) errors.push(`${r.path}: a reform cannot be its own parent`);
+    for (const id of r.related) if (!ids.has(id)) errors.push(`${r.path}: related ${id} is not an existing reform`);
+  }
+  for (const s of solutions) for (const id of s.related) if (!ids.has(id)) errors.push(`${s.path}: related ${id} is not an existing reform`);
+  if (warnings.length) console.log('Still to do before these can move to "proposal" or "guide":\n' + warnings.map((e) => '  - ' + e).join('\n'));
   if (errors.length) {
     console.error('Fix these first:\n' + errors.map((e) => '  - ' + e).join('\n'));
     process.exit(1);
   }
-  if (!write) { console.log(`Checked ${reforms.length} reforms: OK`); return; }
+  const counted = `${reforms.length} reforms and ${solutions.length} citizen solutions`;
+  if (!write) { console.log(`Checked ${counted}: OK`); return; }
 
-  const data = { levels: LEVELS, statuses: STATUSES, scopes: SCOPES, metrics: METRICS, reforms };
+  const data = {
+    levels: LEVELS, statuses: STATUSES, scopes: SCOPES, metrics: METRICS, reforms,
+    solution_statuses: SOLUTION_STATUSES, reaches: REACHES, solution_metrics: SOLUTION_METRICS, solutions,
+  };
   const json = JSON.stringify(data, null, 2) + '\n';
   fs.mkdirSync(DATA_DIR, { recursive: true });
   fs.writeFileSync(path.join(DATA_DIR, 'reforms.json'), json);
   // index.html runs from file://, where fetch() of JSON is blocked; a script tag is not.
   fs.writeFileSync(path.join(DATA_DIR, 'reforms.js'), 'window.OPEN_REFORMS = ' + json.trimEnd() + ';\n');
-  console.log(`Built ${reforms.length} reforms -> data/reforms.json, data/reforms.js`);
+  console.log(`Built ${counted} -> data/reforms.json, data/reforms.js`);
 }
 
 function slugify(s) {
   return s.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').split('-').slice(0, 6).join('-');
 }
 
+const KINDS = {
+  reform: { command: 'new', root: REFORMS_DIR, files: ['proposal.md', 'presentation.md'] },
+  solution: { command: 'new-solution', root: SOLUTIONS_DIR, files: ['guide.md', 'materials.md'] },
+};
+
 // The number comes from the accepted idea issue, so parallel pull requests never collide.
-function create(title, number) {
-  if (!title) { console.error('Usage: node .cli/reforms.mjs new "Title of the reform" [number]'); process.exit(1); }
-  const nums = reformFolders().map((f) => FOLDER_RE.exec(f)).filter(Boolean).map((m) => Number(m[1]));
+function create(kind, title, number) {
+  const { command, root, files } = KINDS[kind];
+  if (!title) { console.error(`Usage: node .cli/reforms.mjs ${command} "Title" [number]`); process.exit(1); }
+  const nums = folders(root).map((f) => FOLDER_RE.exec(f)).filter(Boolean).map((m) => Number(m[1]));
   const n = number ? Number(number) : Math.max(0, ...nums) + 1;
   if (nums.includes(n)) { console.error(`Number ${n} is already used.`); process.exit(1); }
-  const id = String(n).padStart(3, '0');
-  const folder = `${id}-${slugify(title)}`;
-  const dir = path.join(REFORMS_DIR, folder);
+  const folder = `${String(n).padStart(3, '0')}-${slugify(title)}`;
+  const dir = path.join(root, folder);
   fs.mkdirSync(path.join(dir, 'images'), { recursive: true });
   fs.writeFileSync(path.join(dir, 'images', '.gitkeep'), '');
-  for (const f of ['proposal.md', 'presentation.md']) {
-    fs.writeFileSync(path.join(dir, f), read(path.join(TEMPLATE_DIR, f)).replaceAll('{{title}}', title));
+  for (const f of files) {
+    fs.writeFileSync(path.join(dir, f), read(path.join(root, '_template', f)).replaceAll('{{title}}', title));
   }
-  console.log(`Created reforms/${folder}`);
+  console.log(`Created ${path.relative(ROOT, dir).replaceAll(path.sep, '/')}`);
   build(true);
 }
 
-const [cmd = 'build', ...args] = process.argv.slice(2);
-if (cmd === 'build') build(true);
+// Run as a command only; the studio app imports the parsing helpers above.
+const isMain = process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href;
+const [cmd = 'build', ...args] = isMain ? process.argv.slice(2) : ['none'];
+if (cmd === 'none') {}
+else if (cmd === 'build') build(true);
 else if (cmd === 'check') build(false);
-else if (cmd === 'new') {
+else if (cmd === 'new' || cmd === 'new-solution') {
   const number = /^\d{1,3}$/.test(args.at(-1) || '') && args.length > 1 ? args.pop() : '';
-  create(args.join(' ').trim(), number);
+  create(cmd === 'new' ? 'reform' : 'solution', args.join(' ').trim(), number);
 } else {
-  console.log('Commands:\n  check                     validate every reform, write nothing\n  build                     validate, then regenerate data/reforms.json and data/reforms.js\n  new "<title>" [number]    scaffold a reform folder, then build');
+  console.log([
+    'Commands:',
+    '  check                            validate every reform and citizen solution, write nothing',
+    '  build                            validate, then regenerate data/reforms.json and data/reforms.js',
+    '  new "<title>" [number]           scaffold a reform folder, then build',
+    '  new-solution "<title>" [number]  scaffold a citizen solution folder, then build',
+  ].join('\n'));
   process.exit(cmd === 'help' ? 0 : 1);
 }

@@ -23,6 +23,13 @@
   h1 { margin: 0; font-size: 22px; letter-spacing: -0.01em; }
   h1 span { color: var(--accent); }
   .tagline { margin: 2px 0 0; color: var(--muted); }
+  .views { display: flex; gap: 18px; margin-top: 14px; }
+  .view { border: 0; background: none; font: inherit; font-size: 15px; padding: 0 0 2px; color: var(--muted); cursor: pointer; }
+  .view:hover { color: var(--ink); }
+  .view[aria-pressed="true"] { color: var(--ink); font-weight: 600; box-shadow: inset 0 -2px var(--accent); }
+  .view:focus-visible, .tab:focus-visible, .btn:focus-visible, .close:focus-visible, tbody tr:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .viewnote { margin: 6px 0 0; color: var(--muted); font-size: 13px; }
+  .links { font-size: 12.5px; color: var(--muted); margin: 4px 0; } .links a { color: var(--accent); }
 
   .tabs { display: flex; gap: 4px; padding: 16px 24px 0; border-bottom: 1px solid var(--line); overflow-x: auto; }
   .tab { border: 0; background: none; color: var(--muted); font: inherit; padding: 8px 12px; cursor: pointer; border-bottom: 2px solid transparent; white-space: nowrap; text-transform: capitalize; }
@@ -90,6 +97,11 @@
 <header>
   <h1>Open <span>Reform</span></h1>
   <p class="tagline">Reform ideas for Pakistan, scored honestly and open to everyone.</p>
+  <div class="views" role="group" aria-label="What to show">
+    <button class="view" data-view="reforms" aria-pressed="true">Reforms</button>
+    <button class="view" data-view="solutions" aria-pressed="false">Citizen solutions</button>
+  </div>
+  <p class="viewnote" id="viewnote"></p>
 </header>
 <nav class="tabs" id="tabs"></nav>
 <div class="filters" id="filters"></div>
@@ -112,11 +124,39 @@
     return;
   }
 
-  var state = { status: 'all', q: '', sector: '', scope: '', quick: false, sort: 'score', dir: -1, open: null, dtab: 'proposal' };
-  D.metrics.forEach(function (m) { state[m.key] = ''; });
+  function isQuickWin(r) { return r.impact === 'high' && r.cost !== 'high' && r.difficulty !== 'high' && r.resistance !== 'high'; }
+
+  // Reforms ask the state to change something; citizen solutions are what people can do themselves.
+  var VIEWS = {
+    reforms: {
+      items: D.reforms, metrics: D.metrics, statuses: D.statuses, noun: 'reforms', hash: '',
+      note: 'What the state should change. Click a reform to read the proposal.',
+      group: ['sector', 'Sector'], second: ['scope', 'Scope', D.scopes],
+      cols: [['id', '#'], ['title', 'Reform'], ['sector', 'Sector'], ['countries', 'From']],
+      cells: function (r) { return '<td><span class="pill plain">' + esc(r.sector) + '</span></td><td>' + esc(r.countries.join(', ')) + '</td>'; },
+      text: function (r) { return r.title + ' ' + r.summary + ' ' + r.sector + ' ' + r.countries.join(' '); },
+      quick: isQuickWin, quickHelp: 'High impact, and nothing rated high on cost, difficulty or resistance',
+      scoreHelp: 'Out of 100. Impact counts double; low cost, difficulty, resistance and time score higher.',
+      tabs: function (r) { return [['proposal', 'Proposal']].concat(r.proposal_ur ? [['proposal_ur', 'اردو']] : [], [['presentation', 'Presentation'], ['images', 'Images (' + r.images.length + ')']]); },
+    },
+    solutions: {
+      items: D.solutions || [], metrics: D.solution_metrics || [], statuses: D.solution_statuses || [], noun: 'solutions', hash: 's-',
+      note: 'What you can do yourself, for your home, street or neighbourhood. Click one for the guide and materials list.',
+      group: ['topic', 'Topic'], second: ['reach', 'Reach', D.reaches || []],
+      cols: [['id', '#'], ['title', 'Solution'], ['topic', 'Topic'], ['reach', 'Reach']],
+      cells: function (r) { return '<td><span class="pill plain">' + esc(r.topic) + '</span></td><td>' + esc(r.reach) + '</td>'; },
+      text: function (r) { return r.title + ' ' + r.summary + ' ' + r.topic + ' ' + r.reach; },
+      quick: function (r) { return r.impact === 'high' && r.cost !== 'high' && r.difficulty !== 'high'; },
+      quickHelp: 'High impact, and not rated high on cost or difficulty',
+      scoreHelp: 'Out of 100. Impact counts double; low cost, difficulty and payback score higher. Severity is about the problem and is not scored.',
+      tabs: function (r) { return [['guide', 'Guide'], ['materials', 'Materials'], ['images', 'Images (' + r.images.length + ')']]; },
+    },
+  };
+  var state = { view: 'reforms', status: 'all', q: '', group: '', second: '', quick: false, sort: 'score', dir: -1, open: null, dtab: '' };
+  function V() { return VIEWS[state.view]; }
 
   function esc(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
-  function uniq(key) { return Array.from(new Set(D.reforms.map(function (r) { return r[key]; }).filter(Boolean))).sort(); }
+  function uniq(key) { return Array.from(new Set(V().items.map(function (r) { return r[key]; }).filter(Boolean))).sort(); }
   function rank(v) { return D.levels.indexOf(v); }
 
   // Colour by whether the level is good news for this metric, not by the level itself.
@@ -126,30 +166,41 @@
   }
   function pill(m, v) { return '<span class="pill ' + tone(m, v) + '">' + esc(v) + '</span>'; }
 
-  function isQuickWin(r) { return r.impact === 'high' && r.cost !== 'high' && r.difficulty !== 'high' && r.resistance !== 'high'; }
+  function resetFilters() {
+    state.status = 'all'; state.q = state.group = state.second = ''; state.quick = false;
+    Object.keys(VIEWS).forEach(function (k) { VIEWS[k].metrics.forEach(function (m) { state[m.key] = ''; }); });
+  }
+  resetFilters();
 
   function visible() {
-    var q = state.q.toLowerCase();
-    return D.reforms.filter(function (r) {
+    var q = state.q.toLowerCase(), v = V();
+    return v.items.filter(function (r) {
       if (state.status !== 'all' && r.status !== state.status) return false;
-      if (state.sector && r.sector !== state.sector) return false;
-      if (state.scope && r.scope !== state.scope) return false;
-      if (state.quick && !isQuickWin(r)) return false;
-      for (var i = 0; i < D.metrics.length; i++) { var k = D.metrics[i].key; if (state[k] && r[k] !== state[k]) return false; }
-      if (q && (r.title + ' ' + r.summary + ' ' + r.sector + ' ' + r.countries.join(' ')).toLowerCase().indexOf(q) < 0) return false;
+      if (state.group && r[v.group[0]] !== state.group) return false;
+      if (state.second && r[v.second[0]] !== state.second) return false;
+      if (state.quick && !v.quick(r)) return false;
+      for (var i = 0; i < v.metrics.length; i++) { var k = v.metrics[i].key; if (state[k] && r[k] !== state[k]) return false; }
+      if (q && v.text(r).toLowerCase().indexOf(q) < 0) return false;
       return true;
     }).sort(function (a, b) {
       var k = state.sort, x = a[k], y = b[k];
       if (D.levels.indexOf(x) >= 0) { x = rank(x); y = rank(y); }
-      else if (k === 'status') { x = D.statuses.indexOf(x); y = D.statuses.indexOf(y); }
+      else if (k === 'status') { x = v.statuses.indexOf(x); y = v.statuses.indexOf(y); }
       else if (k === 'countries') { x = x.join(); y = y.join(); }
       return (x < y ? -1 : x > y ? 1 : a.id < b.id ? -1 : 1) * state.dir;
     });
   }
 
+  function renderView() {
+    document.querySelectorAll('[data-view]').forEach(function (b) { b.setAttribute('aria-pressed', String(b.dataset.view === state.view)); });
+    $('viewnote').textContent = V().note;
+    renderTabs(); renderFilters(); renderTable();
+  }
+
   function renderTabs() {
-    var html = ['all'].concat(D.statuses).map(function (s) {
-      var n = s === 'all' ? D.reforms.length : D.reforms.filter(function (r) { return r.status === s; }).length;
+    var items = V().items;
+    var html = ['all'].concat(V().statuses).map(function (s) {
+      var n = s === 'all' ? items.length : items.filter(function (r) { return r.status === s; }).length;
       return '<button class="tab' + (state.status === s ? ' on' : '') + '" data-status="' + s + '">' + s + '<small>' + n + '</small></button>';
     }).join('');
     $('tabs').innerHTML = html;
@@ -161,32 +212,36 @@
   }
 
   function renderFilters() {
+    var v = V();
     $('filters').innerHTML =
-      '<label>Search<input id="q" type="search" placeholder="Title, country, sector" value="' + esc(state.q) + '"></label>' +
-      select('sector', 'Sector', uniq('sector')) + select('scope', 'Scope', D.scopes) +
-      D.metrics.map(function (m) { return select(m.key, m.label, D.levels, m.help); }).join('') +
-      '<button class="btn' + (state.quick ? ' on' : '') + '" id="quick" title="High impact, and nothing rated high on cost, difficulty or resistance">Quick wins</button>' +
+      '<label>Search<input id="q" type="search" placeholder="Title, ' + esc(v.group[1].toLowerCase()) + ', place" value="' + esc(state.q) + '"></label>' +
+      select('group', v.group[1], uniq(v.group[0])) + select('second', v.second[1], v.second[2]) +
+      v.metrics.map(function (m) { return select(m.key, m.label, D.levels, m.help); }).join('') +
+      '<button class="btn' + (state.quick ? ' on' : '') + '" id="quick" aria-pressed="' + state.quick + '" title="' + esc(v.quickHelp) + '">Quick wins</button>' +
       '<button class="btn" id="clear">Clear</button><span class="count" id="count"></span>';
   }
 
-  var COLS = [['id', '#'], ['title', 'Reform'], ['sector', 'Sector'], ['countries', 'From']]
-    .concat(D.metrics.map(function (m) { return [m.key, m.label, m.help]; }))
-    .concat([['score', 'Score', 'Out of 100. Impact counts double; low cost, difficulty, resistance and time score higher.'], ['status', 'Status']]);
+  function columns() {
+    var v = V();
+    return v.cols.concat(v.metrics.map(function (m) { return [m.key, m.label, m.help]; }))
+      .concat([['score', 'Score', v.scoreHelp], ['status', 'Status']]);
+  }
 
   function renderTable() {
-    $('thead').innerHTML = '<tr>' + COLS.map(function (c) {
+    var v = V(), cols = columns();
+    $('thead').innerHTML = '<tr>' + cols.map(function (c) {
       var arrow = state.sort === c[0] ? (state.dir > 0 ? ' ▲' : ' ▼') : '';
       return '<th data-sort="' + c[0] + '" title="' + esc(c[2] || '') + '">' + c[1] + arrow + '</th>';
     }).join('') + '</tr>';
 
     var rows = visible();
-    $('count').textContent = rows.length + ' of ' + D.reforms.length;
-    if (!rows.length) { $('tbody').innerHTML = '<tr><td class="empty" colspan="' + COLS.length + '">' + (D.reforms.length ? 'No reforms match these filters.' : 'No reforms published yet.') + '</td></tr>'; return; }
+    $('count').textContent = rows.length + ' of ' + v.items.length;
+    if (!rows.length) { $('tbody').innerHTML = '<tr><td class="empty" colspan="' + cols.length + '">' + (v.items.length ? 'Nothing matches these filters.' : 'No ' + v.noun + ' published yet.') + '</td></tr>'; return; }
     $('tbody').innerHTML = rows.map(function (r) {
-      return '<tr data-id="' + r.id + '"><td class="num">' + r.id + '</td>' +
+      return '<tr data-id="' + r.id + '" tabindex="0"><td class="num">' + r.id + '</td>' +
         '<td><div class="title">' + esc(r.title) + '</div><div class="sub">' + esc(r.summary) + '</div></td>' +
-        '<td><span class="pill plain">' + esc(r.sector) + '</span></td><td>' + esc(r.countries.join(', ')) + '</td>' +
-        D.metrics.map(function (m) { return '<td>' + pill(m, r[m.key]) + '</td>'; }).join('') +
+        v.cells(r) +
+        v.metrics.map(function (m) { return '<td>' + pill(m, r[m.key]) + '</td>'; }).join('') +
         '<td class="score">' + r.score + '</td><td><span class="pill plain">' + esc(r.status) + '</span></td></tr>';
     }).join('');
   }
@@ -244,17 +299,36 @@
     return out.join('\n');
   }
 
+  function relatedLinks(r) {
+    if (!r.related || !r.related.length) return '';
+    return '<div class="links">Related reforms: ' + r.related.map(function (id) {
+      var x = D.reforms.filter(function (f) { return f.id === id; })[0];
+      return '<a href="#' + id + '" data-goto="' + id + '">' + id + (x ? ' ' + esc(x.title) : '') + '</a>';
+    }).join(', ') + '</div>';
+  }
+
+  // Citizen solutions that list this reform in `related`.
+  function solutionLinks(r) {
+    var found = (D.solutions || []).filter(function (s) { return s.related.indexOf(r.id) >= 0; });
+    if (!found.length) return '';
+    return '<div class="links">Citizen solutions: ' + found.map(function (s) {
+      return '<a href="#s-' + s.id + '" data-goto="s-' + s.id + '">' + s.id + ' ' + esc(s.title) + '</a>';
+    }).join(', ') + '</div>';
+  }
+
   function renderDrawer() {
-    var r = D.reforms.filter(function (x) { return x.id === state.open; })[0];
+    var v = V(), r = v.items.filter(function (x) { return x.id === state.open; })[0];
     document.body.classList.toggle('open', !!r);
     if (!r) return;
-    var tabs = [['proposal', 'Proposal']].concat(r.proposal_ur ? [['proposal_ur', 'اردو']] : [], [['presentation', 'Presentation'], ['images', 'Images (' + r.images.length + ')']]);
+    var tabs = v.tabs(r);
+    if (!tabs.some(function (t) { return t[0] === state.dtab; })) state.dtab = tabs[0][0];
     var credit = [r.author ? 'Idea: ' + r.author : '', r.ai_use.length ? 'AI used for: ' + r.ai_use.join(', ') + (r.ai_tools.length ? ' (' + r.ai_tools.join(', ') + ')' : '') : '', 'Sources verified by: ' + (r.verified_by || 'not yet verified')].filter(Boolean).join(' · ');
     $('dhead').innerHTML = '<h2>' + esc(r.title) + '</h2><div class="path">' + esc(r.path) + '</div><div class="credit">' + esc(credit) + '</div><div class="dmeta">' +
-      D.metrics.map(function (m) { return '<span class="pill ' + tone(m, r[m.key]) + '" title="' + esc(m.help) + '"><b>' + m.label + ':</b> ' + r[m.key] + '</span>'; }).join('') +
+      v.metrics.map(function (m) { return '<span class="pill ' + tone(m, r[m.key]) + '" title="' + esc(m.help) + '"><b>' + m.label + ':</b> ' + r[m.key] + '</span>'; }).join('') +
       '<span class="pill plain"><b>Score:</b> ' + r.score + '</span><span class="pill plain">' + esc(r.status) + '</span>' +
       (r.video ? '<a class="pill plain" href="' + esc(r.video) + '" target="_blank" rel="noopener">Watch video</a>' : '') +
       (r.pitch ? '<a class="pill plain" href="' + esc(r.path + '/' + r.pitch) + '">Pitch deck (.pptx)</a>' : '') + '</div>' +
+      (state.view === 'reforms' ? solutionLinks(r) : relatedLinks(r)) +
       '<div class="dtabs">' + tabs.map(function (t) { return '<button class="tab' + (state.dtab === t[0] ? ' on' : '') + '" data-dtab="' + t[0] + '">' + t[1] + '</button>'; }).join('') + '</div>';
 
     var body;
@@ -277,21 +351,35 @@
     $('dbody').scrollTop = 0;
   }
 
-  function open(id) { state.open = id; state.dtab = 'proposal'; history.replaceState(null, '', id ? '#' + id : location.pathname + location.search); renderDrawer(); }
+  function setHash(h) { history.replaceState(null, '', h ? '#' + h : location.pathname + location.search); }
+  function open(id) { state.open = id; state.dtab = ''; setHash(id ? V().hash + id : ''); renderDrawer(); if (id) $('close').focus(); }
+  function switchView(view) {
+    if (view === state.view) return;
+    state.view = view; state.open = null; state.sort = 'score'; state.dir = -1;
+    resetFilters(); renderDrawer(); renderView(); setHash('');
+  }
+  // `#001` opens a reform, `#s-001` a citizen solution.
+  function go(hash) {
+    var sol = hash.indexOf('s-') === 0;
+    switchView(sol ? 'solutions' : 'reforms');
+    open(sol ? hash.slice(2) : hash);
+  }
 
   document.addEventListener('click', function (e) {
     var t = e.target, el;
-    if ((el = t.closest('[data-status]'))) { state.status = el.dataset.status; renderTabs(); renderTable(); }
+    if ((el = t.closest('[data-view]'))) switchView(el.dataset.view);
+    else if ((el = t.closest('[data-goto]'))) { e.preventDefault(); go(el.dataset.goto); }
+    else if ((el = t.closest('[data-status]'))) { state.status = el.dataset.status; renderTabs(); renderTable(); }
     else if ((el = t.closest('[data-sort]')) && el.closest('#thead')) {
       var k = el.dataset.sort;
       if (state.sort === k) state.dir = -state.dir; else { state.sort = k; state.dir = k === 'score' ? -1 : 1; }
       renderTable();
     }
     else if ((el = t.closest('[data-dtab]'))) { state.dtab = el.dataset.dtab; renderDrawer(); }
-    else if (t.id === 'quick') { state.quick = !state.quick; t.classList.toggle('on', state.quick); renderTable(); }
+    else if (t.id === 'quick') { state.quick = !state.quick; t.classList.toggle('on', state.quick); t.setAttribute('aria-pressed', String(state.quick)); renderTable(); }
     else if (t.id === 'clear') {
-      state.q = state.sector = state.scope = ''; state.quick = false;
-      D.metrics.forEach(function (m) { state[m.key] = ''; });
+      var status = state.status;
+      resetFilters(); state.status = status;
       renderFilters(); renderTable();
     }
     else if (t.id === 'close' || t.id === 'shade') open(null);
@@ -299,10 +387,13 @@
   });
   document.addEventListener('change', function (e) { var k = e.target.dataset.key; if (k) { state[k] = e.target.value; renderTable(); } });
   document.addEventListener('input', function (e) { if (e.target.id === 'q') { state.q = e.target.value; renderTable(); } });
-  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') open(null); });
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape' && state.open) open(null);
+    else if (e.key === 'Enter' && e.target.matches('#tbody tr[data-id]')) open(e.target.dataset.id);
+  });
 
-  renderTabs(); renderFilters(); renderTable();
-  if (location.hash.length > 1) { state.open = location.hash.slice(1); renderDrawer(); }
+  renderView();
+  if (location.hash.length > 1) go(location.hash.slice(1));
 })();
 </script>
 </body>

@@ -1,2 +1,5 @@
 # Private working area: idea inbox, master prompt, rough drafts. Never published.
 .local/
+
+# Local secrets for the studio (STUDIO_PASSWORD).
+.env

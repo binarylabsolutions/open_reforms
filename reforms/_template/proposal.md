@@ -4,6 +4,8 @@ summary: One sentence: what we copy, from where, and what it fixes.
 sector: transport
 scope: city
 countries: []
+parent:
+related: []
 status: idea
 impact: medium
 cost: medium

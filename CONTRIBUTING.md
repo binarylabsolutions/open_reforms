@@ -17,6 +17,7 @@ Questions and discussion: [Discord](https://discord.gg/wKVNcYcgq). Decisions and
 | Argue that a reform would fail in Pakistan | Comment on its issue or pull request. This is welcome. |
 | Review an Urdu translation | Read `proposal.ur.md` against the English, fix it, add your name to `reviewed_by` |
 | Share professional experience | See [Experts](#experts) |
+| Write a practical guide people can follow themselves | See [citizen-solutions/README.md](citizen-solutions/README.md). Same sourcing rules; every step that needs a professional says so. |
 
 ## How a reform gets made
 
@@ -76,8 +77,13 @@ Set `status` at the top of `proposal.md`: `idea` → `research` → `proposal` �
 | `presentation.md` | The video: one image prompt and one narration per slide |
 | `images/` | Images for the video, `01.png`, `02.png`, ... |
 | `pitch.pptx` | Optional elevator-pitch deck |
+| `whitepaper.md` | Optional policy paper for legislators and officials: the case, options, recommendation, costs and implementation |
+| `draft-law.md` | Optional draft bill, ordinance or rules, in the form an assembly or department would table |
+| Other `.md` files | Optional supporting documents, such as a scoring sheet or a technical annex |
 
-Numbers spoken in the video or shown in the deck must already be in `proposal.md` with a citation.
+Numbers spoken in the video, shown in the deck, or used in the white paper or draft law must already be in `proposal.md` with a citation.
+
+A draft law is a proposal for discussion, not legal advice. It needs review by a lawyer before anyone tables it.
 
 Images follow [.docs/image-style.md](.docs/image-style.md): vertical 9:16, one shared palette, no text inside the image. They must be your own, AI-generated, or openly licensed.
 
