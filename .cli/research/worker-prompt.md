@@ -37,6 +37,13 @@ Treat the idea as a seed: expand and improve it, and cover what it misses. At mi
 7. If you cannot find a figure, do not write a substitute: list it under `## To verify` with where you looked.
 8. Report evidence against the idea as readily as evidence for it.
 
+## Sanity checks for derived numbers
+
+- Count the right unit: households, buildings, plots, connections and people are different things. Several households share one building or roof; do not multiply a per-roof figure by households.
+- Use the typical case for the middle scenario, not a large one: for example the common plot size, not the largest.
+- When two sources disagree, show both and say which you use and why.
+- Re-run every calculation and state the result to sensible precision.
+
 ## Output files
 
 Follow `context/dossier.md` exactly:

@@ -121,48 +121,93 @@ function prepareDossierFolder(item) {
   return dossierDir;
 }
 
-function runWorker(item, model) {
+function runLogged(command, args, cwd, logPath) {
+  appendFileSync(logPath, `\n=== ${new Date().toISOString()} ${command} ${args[0]} ${args[1].slice(0, 60)}\n`);
+  return new Promise((resolve) => {
+    const child = spawn(command, args, { cwd, stdio: ['ignore', 'pipe', 'pipe'], shell: false });
+    child.stdout.on('data', (chunk) => appendFileSync(logPath, chunk));
+    child.stderr.on('data', (chunk) => appendFileSync(logPath, chunk));
+    child.on('close', (code) => resolve(code));
+    child.on('error', (error) => { appendFileSync(logPath, `spawn error: ${error.message}\n`); resolve(-1); });
+  });
+}
+
+function validate(slug) {
+  try {
+    return execFileSync('node', [join(repoRoot, '.cli/research/validate.mjs'), slug], { encoding: 'utf8' }).split('\n')[0];
+  } catch (error) {
+    return error.stdout?.split('\n')[0] || `validator crashed: ${error.message}`;
+  }
+}
+
+const geminiArgs = (prompt, model) => ['-p', prompt, '--model', model, '--dangerously-skip-permissions', '--output-format', 'json', '--print-timeout', '90m'];
+
+function reviewVerdict(dossierDir) {
+  const reviewPath = join(dossierDir, 'review.md');
+  if (!existsSync(reviewPath)) return 'no review';
+  return readFileSync(reviewPath, 'utf8').match(/verdict:\s*(ready|needs-fix)/)?.[1] ?? 'unreadable review';
+}
+
+// research (Gemini) → validate → review (Claude) → one fix pass (Gemini) → validate. Each stage is skipped if already done.
+async function runPipeline(item, model) {
   const dossierDir = prepareDossierFolder(item);
   const logPath = join(dossierDir, 'worker.log');
-  updateState(item.slug, { status: 'running', model, startedAt: new Date().toISOString() });
+  updateState(item.slug, { status: 'research', model, startedAt: new Date().toISOString() });
   console.log(`start ${item.slug}`);
-  return new Promise((resolve) => {
-    const worker = spawn('agy', [
-      '-p', 'Read TASK.md in the current directory and carry it out completely. Write only inside the current directory.',
-      '--model', model, '--dangerously-skip-permissions', '--output-format', 'json', '--print-timeout', '90m',
-    ], { cwd: dossierDir, stdio: ['ignore', 'pipe', 'pipe'], shell: false });
-    worker.stdout.on('data', (chunk) => appendFileSync(logPath, chunk));
-    worker.stderr.on('data', (chunk) => appendFileSync(logPath, chunk));
-    worker.on('close', (code) => {
-      let verdict = 'not validated';
-      try {
-        execFileSync('node', [join(repoRoot, '.cli/research/validate.mjs'), item.slug], { encoding: 'utf8' });
-        verdict = 'pass/warn';
-      } catch (error) {
-        verdict = error.stdout?.split('\n')[0] ?? 'fail';
-      }
-      updateState(item.slug, { status: code === 0 ? 'done' : `exit ${code}`, finishedAt: new Date().toISOString(), verdict });
-      console.log(`end   ${item.slug}: exit ${code}, ${verdict}`);
-      resolve();
-    });
-  });
+
+  if (!existsSync(join(dossierDir, 'dossier.md'))) {
+    const code = await runLogged('agy', geminiArgs('Read TASK.md in the current directory and carry it out completely. Write only inside the current directory.', model), dossierDir, logPath);
+    if (code !== 0 || !existsSync(join(dossierDir, 'dossier.md'))) {
+      updateState(item.slug, { status: `research failed (exit ${code})`, finishedAt: new Date().toISOString() });
+      console.log(`fail  ${item.slug}: research exit ${code}`);
+      return;
+    }
+  }
+  updateState(item.slug, { status: 'review', validation: validate(item.slug) });
+
+  if (!existsSync(join(dossierDir, 'review.md'))) {
+    copyFileSync(join(repoRoot, '.cli/research/review-prompt.md'), join(dossierDir, 'REVIEW-TASK.md'));
+    await runLogged('claude', ['-p', 'Read REVIEW-TASK.md in the current directory and carry it out. Write only review.md.',
+      '--model', 'sonnet', '--permission-mode', 'acceptEdits', '--allowedTools', 'Read,Grep,Glob,Write'], dossierDir, logPath);
+  }
+  let verdict = reviewVerdict(dossierDir);
+
+  if (verdict === 'needs-fix' && !existsSync(join(dossierDir, 'fixed.flag'))) {
+    updateState(item.slug, { status: 'fix' });
+    const code = await runLogged('agy', geminiArgs('Read review.md (findings from a reviewer) and TASK.md in the current directory. Apply every "Must fix" and "Should fix" item to the dossier files, following every sourcing rule in TASK.md, and re-check citations. Write only inside the current directory.', model), dossierDir, logPath);
+    writeFileSync(join(dossierDir, 'fixed.flag'), `fix pass exit ${code} at ${new Date().toISOString()}\n`);
+    verdict = 'fixed once';
+  }
+
+  const validation = validate(item.slug);
+  updateState(item.slug, { status: 'done', finishedAt: new Date().toISOString(), review: verdict, validation });
+  console.log(`end   ${item.slug}: review ${verdict}; ${validation}`);
+}
+
+const sleep = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds));
+
+async function waitForQuota(minQuota) {
+  for (;;) {
+    const remaining = geminiQuotaRemaining();
+    if (remaining >= minQuota) return;
+    console.log(`${new Date().toISOString()} Gemini quota at ${remaining}%, below ${minQuota}%: waiting 30 min`);
+    await sleep(30 * 60 * 1000);
+  }
 }
 
 async function start(options) {
   const queue = JSON.parse(readFileSync(queuePath, 'utf8'));
   const state = readState();
   const only = options.only ? new Set(options.only.split(',')) : null;
-  const pending = queue.filter((item) => (only ? only.has(item.slug) : state[item.slug]?.status !== 'done'));
+  const pending = queue
+    .filter((item) => (only ? only.has(item.slug) : state[item.slug]?.status !== 'done'))
+    .sort((first, second) => second.prior.length - first.prior.length);
   if (only && pending.length !== only.size) throw new Error(`unknown slug in --only; known: ${queue.map((item) => item.slug).join(', ')}`);
   const running = new Set();
   for (const item of pending) {
     while (running.size >= options.concurrency) await Promise.race(running);
-    const remaining = geminiQuotaRemaining();
-    if (remaining < options.minQuota) {
-      console.log(`stop: Gemini quota at ${remaining}%, below ${options.minQuota}%`);
-      break;
-    }
-    const job = runWorker(item, options.model).then(() => running.delete(job));
+    await waitForQuota(options.minQuota);
+    const job = runPipeline(item, options.model).then(() => running.delete(job));
     running.add(job);
   }
   await Promise.all(running);
@@ -171,7 +216,10 @@ async function start(options) {
 function status() {
   const queue = JSON.parse(readFileSync(queuePath, 'utf8'));
   const state = readState();
-  for (const item of queue) console.log(`${(state[item.slug]?.status ?? 'queued').padEnd(8)} ${(state[item.slug]?.verdict ?? '').padEnd(12)} ${item.slug}`);
+  for (const item of queue) {
+    const entry = state[item.slug] ?? {};
+    console.log(`${(entry.status ?? 'queued').padEnd(10)} ${(entry.review ?? '').padEnd(11)} ${item.slug.padEnd(52)} ${entry.validation ?? ''}`);
+  }
 }
 
 const [command, ...rest] = process.argv.slice(2);
