@@ -1,0 +1,24 @@
+# Local video studio. The repo is mounted, so code edits reload without a rebuild.
+services:
+  studio:
+    build: ./apps/studio
+    ports:
+      - "127.0.0.1:${STUDIO_PORT:-4310}:4310"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      REPO_DIR: /repo
+      PORT: 4310
+      BRIDGE_URL: ${BRIDGE_URL:-http://host.docker.internal:7788}
+      CHOKIDAR_USEPOLLING: "true"
+    volumes:
+      - .:/repo
+      - studio_node_modules:/repo/apps/studio/node_modules
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    mem_limit: 3g
+    restart: unless-stopped
+
+volumes:
+  studio_node_modules:
