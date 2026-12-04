@@ -1,0 +1,44 @@
+# Decision D-0004: written by `devd decide`, validated on every write.
+id: D-0004
+title: Two branches, dev internal and prod live; main renamed to prod, staging dropped
+status: accepted
+created: '2026-12-04'
+updated: '2026-12-04'
+decided_by: claude-open-reforms
+tags:
+- infrastructure
+- git
+systems:
+- branches
+- deploy
+difficulty: low
+blast_radius: medium
+impact: medium
+problem: Hassan wants one public environment only (the website on the cx server) to keep server load low; dev is for internal
+  work and never deploys.
+options:
+- id: a
+  summary: Keep dev, staging and main, with main as production and default
+  pros:
+  - no change
+  cons:
+  - staging adds a branch nobody deploys
+  - against the operator's wish for one environment
+- id: b
+  summary: dev (default, internal) and prod (deployed to openreforms.cipherox.com); rename main to prod, delete staging
+  pros:
+  - one deployed environment
+  - matches the shared dev to prod naming
+  cons:
+  - contributors' forks still point at main until GitHub redirects
+chosen: b
+why: The operator asked for one environment on the server; dev stays local, prod is the website. GitHub keeps redirects for
+  a renamed branch.
+reversible: true
+caveats:
+- skips a staging check
+- so prod is promoted only when the CLI check passes on dev
+supersedes:
+- D-0002
+related:
+- D-0001

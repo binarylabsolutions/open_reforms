@@ -8,4 +8,6 @@
 - [community.md](community.md): where discussion happens, and the GitHub settings the repo relies on.
 - [implementation.md](implementation.md): how the dashboard and CLI work.
 - [BACKLOG.md](BACKLOG.md): project to-dos.
-- [HISTORY.md](HISTORY.md): append-only log of requests and decisions.
+- [history.yaml](history.yaml): what was asked and decided, one entry per important message (written with `devd history add`).
+- [decisions/](decisions/): one file per decision that matters (written with `devd decide add`).
+- [dossier.md](dossier.md): the research dossier standard each reform is researched to.

@@ -1,9 +1,9 @@
 # Decision D-0002: written by `devd decide`, validated on every write.
 id: D-0002
 title: Add dev and staging branches while main stays default and production
-status: accepted
+status: superseded
 created: '2026-12-01'
-updated: '2026-12-01'
+updated: '2026-12-04'
 decided_by: pakistan-reforms-auditor
 tags:
 - process
@@ -35,7 +35,9 @@ reversible: true
 caveats:
 - Changing the default branch is left to the maintainer
 - Work merged into dev reaches contributors only after promotion to main
+superseded_by: D-0004
 links:
   files:
   - .github/workflows/build.yml
   - .docs/community.md
+  updated_by: claude-open-reforms
