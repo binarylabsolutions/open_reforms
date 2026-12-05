@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-// Runs research workers (Google Antigravity CLI, `agy`) over the idea queue, then validates each dossier.
+// Runs research workers (Claude Code by default, or Google Antigravity `agy`) over the idea queue, then validates and reviews each dossier.
 // Usage: run.mjs queue                      build .local/research/dossiers/queue.json from .local/ideas.md
-//        run.mjs start [--only a,b] [--concurrency 2] [--model gemini-4-neon-high] [--min-quota 20]
+//        run.mjs start [--only a,b] [--concurrency 2] [--worker claude|gemini] [--model sonnet] [--review-model opus]
 //        run.mjs status
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync, appendFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -149,7 +149,18 @@ function claudeExecutable() {
   return executable;
 }
 
-const geminiArgs = (prompt, model) => ['-p', prompt, '--model', model, '--dangerously-skip-permissions', '--output-format', 'json', '--print-timeout', '90m'];
+const researchTools = 'WebSearch,WebFetch,Read,Write,Edit,Glob,Grep,Bash(curl:*),Bash(pdftotext:*),Bash(python:*),Bash(ls:*),Bash(wc:*),Bash(mkdir:*)';
+
+// One worker run, either Claude Code or Google Antigravity, confined to the dossier folder.
+function workerCommand(worker, model, prompt, tools) {
+  if (worker === 'gemini') {
+    return ['agy', ['-p', prompt, '--model', model, '--dangerously-skip-permissions', '--output-format', 'json', '--print-timeout', '90m']];
+  }
+  if (worker === 'claude') {
+    return [claudeExecutable(), ['-p', prompt, '--model', model, '--permission-mode', 'acceptEdits', '--allowedTools', tools, '--output-format', 'json']];
+  }
+  throw new Error(`unknown worker "${worker}": use claude or gemini`);
+}
 
 function reviewVerdict(dossierDir) {
   const reviewPath = join(dossierDir, 'review.md');
@@ -157,33 +168,39 @@ function reviewVerdict(dossierDir) {
   return readFileSync(reviewPath, 'utf8').match(/verdict:\s*(ready|needs-fix)/)?.[1] ?? 'unreadable review';
 }
 
-// research (Gemini) → validate → review (Claude) → one fix pass (Gemini) → validate. Each stage is skipped if already done.
-async function runPipeline(item, model) {
+// research → validate → review (Claude) → one fix pass → validate. Each stage is skipped if already done.
+// Returns false when the research stage failed, so the caller can stop on repeated failures (quota, auth).
+async function runPipeline(item, options) {
   const dossierDir = prepareDossierFolder(item);
   const logPath = join(dossierDir, 'worker.log');
-  updateState(item.slug, { status: 'research', model, startedAt: new Date().toISOString() });
+  updateState(item.slug, { status: 'research', worker: options.worker, model: options.model, startedAt: new Date().toISOString() });
   console.log(`start ${item.slug}`);
 
   if (!existsSync(join(dossierDir, 'dossier.md'))) {
-    const code = await runLogged('agy', geminiArgs('Read TASK.md in the current directory and carry it out completely. Write only inside the current directory.', model), dossierDir, logPath);
+    const [executable, args] = workerCommand(options.worker, options.model,
+      'Read TASK.md in the current directory and carry it out completely. Write only inside the current directory.', researchTools);
+    const code = await runLogged(executable, args, dossierDir, logPath);
     if (code !== 0 || !existsSync(join(dossierDir, 'dossier.md'))) {
       updateState(item.slug, { status: `research failed (exit ${code})`, finishedAt: new Date().toISOString() });
       console.log(`fail  ${item.slug}: research exit ${code}`);
-      return;
+      return false;
     }
   }
   updateState(item.slug, { status: 'review', validation: validate(item.slug) });
 
   if (!existsSync(join(dossierDir, 'review.md'))) {
     copyFileSync(join(repoRoot, '.cli/research/review-prompt.md'), join(dossierDir, 'REVIEW-TASK.md'));
-    await runLogged(claudeExecutable(), ['-p', 'Read REVIEW-TASK.md in the current directory and carry it out. Write only review.md.',
-      '--model', 'sonnet', '--permission-mode', 'acceptEdits', '--allowedTools', 'Read,Grep,Glob,Write'], dossierDir, logPath);
+    const [executable, args] = workerCommand('claude', options.reviewModel,
+      'Read REVIEW-TASK.md in the current directory and carry it out. Write only review.md.', 'Read,Grep,Glob,Write');
+    await runLogged(executable, args, dossierDir, logPath);
   }
   let verdict = reviewVerdict(dossierDir);
 
   if (verdict === 'needs-fix' && !existsSync(join(dossierDir, 'fixed.flag'))) {
     updateState(item.slug, { status: 'fix' });
-    const code = await runLogged('agy', geminiArgs('Read review.md (findings from a reviewer) and TASK.md in the current directory. Apply every "Must fix" and "Should fix" item to the dossier files, following every sourcing rule in TASK.md, and re-check citations. Write only inside the current directory.', model), dossierDir, logPath);
+    const [executable, args] = workerCommand(options.worker, options.model,
+      'Read review.md (findings from a reviewer) and TASK.md in the current directory. Apply every "Must fix" and "Should fix" item to the dossier files, following every sourcing rule in TASK.md, and re-check citations. Write only inside the current directory.', researchTools);
+    const code = await runLogged(executable, args, dossierDir, logPath);
     writeFileSync(join(dossierDir, 'fixed.flag'), `fix pass exit ${code} at ${new Date().toISOString()}\n`);
     verdict = 'fixed once';
   }
@@ -191,11 +208,12 @@ async function runPipeline(item, model) {
   const validation = validate(item.slug);
   updateState(item.slug, { status: 'done', finishedAt: new Date().toISOString(), review: verdict, validation });
   console.log(`end   ${item.slug}: review ${verdict}; ${validation}`);
+  return true;
 }
 
 const sleep = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds));
 
-async function waitForQuota(minQuota) {
+async function waitForGeminiQuota(minQuota) {
   for (;;) {
     const remaining = geminiQuotaRemaining();
     if (remaining >= minQuota) return;
@@ -213,10 +231,18 @@ async function start(options) {
     .sort((first, second) => second.prior.length - first.prior.length);
   if (only && pending.length !== only.size) throw new Error(`unknown slug in --only; known: ${queue.map((item) => item.slug).join(', ')}`);
   const running = new Set();
+  let consecutiveFailures = 0;
   for (const item of pending) {
     while (running.size >= options.concurrency) await Promise.race(running);
-    await waitForQuota(options.minQuota);
-    const job = runPipeline(item, options.model).then(() => running.delete(job));
+    if (consecutiveFailures >= 2) {
+      console.log('stop: two research runs failed in a row (quota or sign-in); see the last worker.log');
+      break;
+    }
+    if (options.worker === 'gemini') await waitForGeminiQuota(options.minQuota);
+    const job = runPipeline(item, options).then((succeeded) => {
+      consecutiveFailures = succeeded ? 0 : consecutiveFailures + 1;
+      running.delete(job);
+    });
     running.add(job);
   }
   await Promise.all(running);
@@ -231,12 +257,22 @@ function status() {
   }
 }
 
+const defaultModels = { claude: 'sonnet', gemini: 'gemini-4-neon-high' };
 const [command, ...rest] = process.argv.slice(2);
 const flag = (name, fallback) => {
   const index = rest.indexOf(`--${name}`);
   return index === -1 ? fallback : rest[index + 1];
 };
 if (command === 'queue') buildQueue();
-else if (command === 'start') await start({ only: flag('only'), concurrency: Number(flag('concurrency', 2)), model: flag('model', 'gemini-4-neon-high'), minQuota: Number(flag('min-quota', 20)) });
-else if (command === 'status') status();
-else throw new Error('usage: run.mjs queue | start [--only a,b] [--concurrency n] [--model m] [--min-quota pct] | status');
+else if (command === 'start') {
+  const worker = flag('worker', 'claude');
+  await start({
+    only: flag('only'),
+    concurrency: Number(flag('concurrency', 2)),
+    worker,
+    model: flag('model', defaultModels[worker]),
+    reviewModel: flag('review-model', 'opus'),
+    minQuota: Number(flag('min-quota', 20)),
+  });
+} else if (command === 'status') status();
+else throw new Error('usage: run.mjs queue | start [--only a,b] [--concurrency n] [--worker claude|gemini] [--model m] [--review-model m] [--min-quota pct] | status');

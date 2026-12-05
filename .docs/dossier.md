@@ -6,8 +6,8 @@ Dossiers start private, in `.local/research/dossiers/<slug>/`, because they are 
 
 ## Who writes and who checks
 
-- **Worker:** a research agent (Google Antigravity, `agy`, on the Gemini models) researches one idea and writes the dossier. Prompt: `.cli/research/worker-prompt.md`.
-- **Validator:** `node .cli/research/validate.mjs <slug>` checks every reference mechanically: the source text was saved, the quoted passage is in it, every cited figure appears in it, and every `[n]` in the text has a reference. A second agent (Claude) reads the dossier for logic and gaps.
+- **Worker:** a research agent (Claude Code by default; Google Antigravity `agy` with `--worker gemini`) researches one idea and writes the dossier. Prompt: `.cli/research/worker-prompt.md`.
+- **Validator:** `node .cli/research/validate.mjs <slug>` checks every reference mechanically: the source text was saved, the quoted passage is in it, every cited figure appears in it, and every `[n]` in the text has a reference. A reviewer (Claude Opus, `.cli/research/review-prompt.md`) checks claims against sources, the arithmetic and the gaps; the worker then applies its fixes once.
 - **Person:** reviews before anything is published. Nothing reaches `reforms/` or the website on agent word alone.
 
 ## Folder layout

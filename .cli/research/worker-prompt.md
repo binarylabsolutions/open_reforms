@@ -25,8 +25,8 @@ Treat the idea as a seed: expand and improve it, and cover what it misses. At mi
 
 ## How to use sources
 
-1. Find sources with `search_web`. Never cite a search snippet: open the page itself.
-2. Save every source you cite, with `run_command`:
+1. Find sources with your web search tool. Never cite a search snippet: open the page itself.
+2. Save every source you cite, with the shell (`curl`, `pdftotext`, `python`):
    - Web page: `curl -L -s -A "Mozilla/5.0" -o sources/<n>.html "<url>"`, then extract its text to `sources/<n>.txt` (for example with `python -c` and `html.parser`).
    - PDF: `curl -L -s -A "Mozilla/5.0" -o sources/<n>.pdf "<url>"`, then `pdftotext -layout sources/<n>.pdf sources/<n>.txt`.
    - Check the `.txt` file is not empty and holds the page's real content, not a cookie wall, bot check or error page. If it does, find another source.
