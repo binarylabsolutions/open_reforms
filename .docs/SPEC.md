@@ -1,0 +1,21 @@
+# Open Reform: spec
+
+- Purpose
+  - Public repo and YouTube channel of Pakistan reform ideas, scored honestly; non-partisan (see `CHARTER.md`).
+  - Ideas are seeds: expanded and researched with sources; reforms improve existing bodies (gap analysis), no new institutions by default.
+- Content
+  - `reforms/NNN-name/`: `proposal.md` (ratings in frontmatter), optional `.ur.md`, `presentation.md`, `images/`, `whitepaper.md`, `draft-law.md`, `pitch.pptx`.
+  - `citizen-solutions/NNN-name/`: `guide.md`, `materials.md`, images; things individuals can do themselves.
+  - Scoring: five metrics (impact, cost, difficulty, resistance, time), low/medium/high, score out of 100 (`.docs/metrics.md`).
+  - Optional `parent`/`related` fields link umbrella and linked reforms.
+- Research
+  - Dossier standard `.docs/dossier.md`; runner and validator in `.cli/research` (Claude Code default worker, Claude review, one Gemini fix pass).
+  - 66 ideas queued; private idea dump and drafts in `.local/` (gitignored).
+  - No numbers without a source.
+- Tools
+  - `index.html` dashboard (double-click), data in `data/reforms.{js,json}`, refreshed by `update.cmd` / `.cli/reforms.mjs`.
+  - `apps/studio`: local video app (script, voice, images, Remotion render).
+  - CI: GitHub-hosted while the repo is public.
+- Branches
+  - `dev` (default, internal) and `prod` (the public website); no staging.
+- Docs: `.docs/` (workflow, studio, implementation, image-style, community, decisions, history).
