@@ -104,3 +104,8 @@
   asked: Gemini (agy) researches every idea to implementation depth; Claude orchestrates and validates; website openreforms.cipherox.com
     in a separate session
   did: dossier standard .docs/dossier.md, .cli/research runner and validator, 66 ideas queued, website session started
+- at: 2026-12-06 14:41
+  topic: research
+  asked: Keep researching every idea with Claude now that Google CLI quota is gone
+  did: 'Research queue finished: 66 of 66 dossiers researched by Claude Sonnet, reviewed by Claude Opus and fixed once; 2,542
+    references, 2,537 exact quotes; 37 pass, 29 warn, 0 fail. Dossiers stay private in .local/ until reviewed.'
