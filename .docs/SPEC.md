@@ -6,6 +6,7 @@
 - Content
   - `reforms/NNN-name/`: `proposal.md` (ratings in frontmatter), optional `.ur.md`, `presentation.md`, `images/`, `whitepaper.md`, `draft-law.md`, `pitch.pptx`.
   - `citizen-solutions/NNN-name/`: `guide.md`, `materials.md`, images; things individuals can do themselves.
+  - `heroes/`: Heroes of Pakistan tribute (plan in `README.md`, unverified `seed-list.md`); a future section of the website, planning only.
   - Scoring: five metrics (impact, cost, difficulty, resistance, time), low/medium/high, score out of 100 (`.docs/metrics.md`).
   - Optional `parent`/`related` fields link umbrella and linked reforms.
 - Research
